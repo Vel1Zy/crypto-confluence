@@ -1,102 +1,135 @@
-import Image, { type ImageProps } from "next/image";
-import { Button } from "@repo/ui/button";
-import styles from "./page.module.css";
+import { db } from "@crypto-confluence/database";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { AssetTable } from "./components/AssetTable";
+import { PriceChart } from "./components/PriceChart";
+import { FundingRatesTable } from "./components/FundingRatesTable";
 
-type Props = Omit<ImageProps, "src"> & {
-  srcLight: string;
-  srcDark: string;
-};
+export const dynamic = "force-dynamic";
 
-const ThemeImage = (props: Props) => {
-  const { srcLight, srcDark, ...rest } = props;
+async function getAssetsWithLatestSnapshot() {
+  const assets = await db.asset.findMany({
+    include: {
+      snapshots: {
+        orderBy: { timestamp: "desc" },
+        take: 1,
+      },
+    },
+  });
+
+  return assets.map((asset) => ({
+    id: asset.id,
+    symbol: asset.symbol,
+    name: asset.name,
+    latestSnapshot: asset.snapshots[0] || null,
+  }));
+}
+
+async function getPriceHistory(symbol: string, limit: number = 60) {
+  const asset = await db.asset.findUnique({
+    where: { symbol },
+  });
+
+  if (!asset) return [];
+
+  const snapshots = await db.marketSnapshot.findMany({
+    where: { assetId: asset.id },
+    orderBy: { timestamp: "asc" },
+    take: limit,
+    select: {
+      price: true,
+      timestamp: true,
+    },
+  });
+
+  return snapshots;
+}
+
+async function getFundingRatesData() {
+  const assets = await db.asset.findMany({
+    include: {
+      snapshots: {
+        orderBy: { timestamp: "desc" },
+        take: 1,
+      },
+    },
+  });
+
+  return assets
+    .filter((asset) => asset.snapshots[0])
+    .map((asset) => ({
+      symbol: asset.symbol,
+      name: asset.name,
+      fundingRate: asset.snapshots[0]!.fundingRate,
+      timestamp: asset.snapshots[0]!.timestamp,
+    }));
+}
+
+export default async function DashboardPage() {
+  const [assets, btcPriceHistory, fundingRates] = await Promise.all([
+    getAssetsWithLatestSnapshot(),
+    getPriceHistory("BTCUSDT"),
+    getFundingRatesData(),
+  ]);
+
+  const hasData = assets.some((a) => a.latestSnapshot);
 
   return (
-    <>
-      <Image {...rest} src={srcLight} className="imgLight" />
-      <Image {...rest} src={srcDark} className="imgDark" />
-    </>
-  );
-};
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold">Market Dashboard</h1>
+        <p className="text-muted-foreground">
+          Real-time crypto market health metrics
+        </p>
+      </div>
 
-export default function Home() {
-  return (
-    <div className={styles.page}>
-      <main className={styles.main}>
-        <ThemeImage
-          className={styles.logo}
-          srcLight="turborepo-dark.svg"
-          srcDark="turborepo-light.svg"
-          alt="Turborepo logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol>
-          <li>
-            Get started by editing <code>apps/web/app/page.tsx</code>
-          </li>
-          <li>Save and see your changes instantly.</li>
-        </ol>
+      {!hasData && (
+        <Card>
+          <CardContent className="py-10">
+            <div className="text-center">
+              <p className="text-lg font-medium">No market data yet</p>
+              <p className="text-sm text-muted-foreground">
+                Start the worker service to begin collecting data
+              </p>
+              <code className="mt-2 block text-sm text-muted-foreground">
+                pnpm --filter @crypto-confluence/worker dev
+              </code>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
-        <div className={styles.ctas}>
-          <a
-            className={styles.primary}
-            href="https://vercel.com/new/clone?demo-description=Learn+to+implement+a+monorepo+with+a+two+Next.js+sites+that+has+installed+three+local+packages.&demo-image=%2F%2Fimages.ctfassets.net%2Fe5382hct74si%2F4K8ZISWAzJ8X1504ca0zmC%2F0b21a1c6246add355e55816278ef54bc%2FBasic.png&demo-title=Monorepo+with+Turborepo&demo-url=https%3A%2F%2Fexamples-basic-web.vercel.sh%2F&from=templates&project-name=Monorepo+with+Turborepo&repository-name=monorepo-turborepo&repository-url=https%3A%2F%2Fgithub.com%2Fvercel%2Fturborepo%2Ftree%2Fmain%2Fexamples%2Fbasic&root-directory=apps%2Fdocs&skippable-integrations=1&teamSlug=vercel&utm_source=create-turbo"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className={styles.logo}
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            href="https://turborepo.dev/docs?utm_source"
-            target="_blank"
-            rel="noopener noreferrer"
-            className={styles.secondary}
-          >
-            Read our docs
-          </a>
-        </div>
-        <Button appName="web" className={styles.secondary}>
-          Open alert
-        </Button>
-      </main>
-      <footer className={styles.footer}>
-        <a
-          href="https://vercel.com/templates?search=turborepo&utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          href="https://turborepo.dev?utm_source=create-turbo"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to turborepo.dev →
-        </a>
-      </footer>
+      {hasData && (
+        <>
+          <div className="grid gap-6 md:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle>Market Overview</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <AssetTable assets={assets} />
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>BTC Price (Last Hour)</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <PriceChart data={btcPriceHistory} symbol="BTCUSDT" />
+              </CardContent>
+            </Card>
+          </div>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Funding Rates</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <FundingRatesTable data={fundingRates} />
+            </CardContent>
+          </Card>
+        </>
+      )}
     </div>
   );
 }
